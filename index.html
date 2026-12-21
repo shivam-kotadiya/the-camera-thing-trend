@@ -1,0 +1,1030 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#03060c">
+  <title>Frame Lab — Hand-Framed Effects</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --ice: #c9f1ff;
+      --muted: rgba(215, 233, 241, .62);
+      --green: #84ffb3;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #03060c;
+    }
+
+    body { position: relative; }
+
+    #camera, #gl-canvas, #hand-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #camera {
+      z-index: 0;
+      object-fit: cover;
+      transform: scaleX(-1);
+      background: #050912;
+      transition: opacity .15s linear;
+    }
+
+    #gl-canvas {
+      z-index: 1;
+      opacity: 0;
+      transition: opacity .15s linear;
+    }
+
+    body.gl-active #camera { opacity: 0; }
+    body.gl-active #gl-canvas { opacity: 1; }
+
+    #hand-overlay {
+      z-index: 2;
+      overflow: visible;
+      pointer-events: none;
+    }
+
+    .hand-bone {
+      fill: none;
+      stroke: rgba(247, 252, 255, .9);
+      stroke-width: 1.35;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(209, 244, 255, .55));
+    }
+
+    .corner-dot {
+      fill: var(--green);
+      stroke: rgba(215, 255, 230, .85);
+      stroke-width: 1;
+      filter: drop-shadow(0 0 5px rgba(92, 255, 160, .95));
+      vector-effect: non-scaling-stroke;
+    }
+
+    .topline {
+      position: absolute;
+      z-index: 4;
+      top: max(15px, env(safe-area-inset-top));
+      right: max(16px, env(safe-area-inset-right));
+      left: max(16px, env(safe-area-inset-left));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .brand {
+      color: rgba(240, 249, 253, .8);
+      font-size: 9px;
+      font-weight: 650;
+      letter-spacing: .19em;
+      text-shadow: 0 1px 9px #000;
+      text-transform: uppercase;
+    }
+
+    .tracking-readout {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      color: rgba(225, 238, 244, .62);
+      font-size: 7px;
+      letter-spacing: .13em;
+      text-shadow: 0 1px 8px #000;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .tracking-led {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #88959d;
+    }
+
+    .tracking-readout.active .tracking-led {
+      background: var(--green);
+      box-shadow: 0 0 7px var(--green);
+    }
+
+    .tracking-count { margin-left: 3px; color: rgba(225, 238, 244, .45); }
+
+    .mode-pill {
+      position: absolute;
+      left: 50%;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      max-width: 65vw;
+      padding: 8px 12px;
+      transform: translateX(-50%);
+      border: 1px solid rgba(181, 216, 233, .17);
+      border-radius: 999px;
+      background: rgba(5, 10, 17, .7);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, .24);
+      color: #e8f7fd;
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: .15em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      backdrop-filter: blur(12px);
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    .mode-pill .mode-index { color: rgba(205, 230, 242, .52); font-weight: 500; }
+    .mode-lamp { width: 6px; height: 6px; border-radius: 50%; background: #68dcff; box-shadow: 0 0 8px #42caff; }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .control-button {
+      display: inline-flex;
+      min-height: 31px;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 0 10px;
+      border: 1px solid rgba(188, 219, 234, .19);
+      border-radius: 999px;
+      background: rgba(5, 10, 17, .68);
+      color: rgba(233, 245, 251, .78);
+      font: inherit;
+      font-size: 8px;
+      font-weight: 600;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      backdrop-filter: blur(10px);
+    }
+
+    .control-button[aria-pressed="true"] { border-color: rgba(100, 222, 255, .42); color: #bcefff; }
+    .toggle-dot { width: 6px; height: 6px; border-radius: 50%; background: #64717b; }
+    .control-button[aria-pressed="true"] .toggle-dot { background: #73e5ff; box-shadow: 0 0 7px #54d9ff; }
+
+    .hint {
+      position: absolute;
+      z-index: 4;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      left: 50%;
+      max-width: calc(100vw - 32px);
+      padding: 8px 12px;
+      transform: translateX(-50%);
+      border: 1px solid rgba(190, 219, 232, .12);
+      border-radius: 999px;
+      background: rgba(4, 9, 15, .55);
+      color: rgba(230, 242, 248, .68);
+      font-size: 8px;
+      letter-spacing: .13em;
+      text-align: center;
+      text-transform: uppercase;
+      white-space: nowrap;
+      pointer-events: none;
+      backdrop-filter: blur(8px);
+      transition: opacity .2s ease;
+    }
+
+    .hint.active { opacity: 0; }
+
+    .start-screen {
+      position: absolute;
+      z-index: 6;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: rgba(3, 6, 12, .68);
+      backdrop-filter: blur(5px);
+      transition: opacity .25s ease, visibility .25s ease;
+    }
+
+    .start-screen.hidden { opacity: 0; visibility: hidden; }
+
+    .start-card {
+      width: min(340px, 100%);
+      padding: 26px 26px 22px;
+      border: 1px solid rgba(143, 206, 232, .2);
+      background: rgba(7, 13, 22, .9);
+      box-shadow: 0 18px 70px rgba(0, 0, 0, .4);
+      text-align: center;
+    }
+
+    .eyebrow {
+      margin: 0 0 10px;
+      color: #76ddff;
+      font-size: 8px;
+      font-weight: 650;
+      letter-spacing: .2em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      color: #f0f9fc;
+      font-size: 19px;
+      font-weight: 500;
+      letter-spacing: .02em;
+    }
+
+    .description {
+      margin: 11px 0 20px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .start-button {
+      width: 100%;
+      min-height: 42px;
+      border: 1px solid rgba(108, 221, 255, .62);
+      background: linear-gradient(105deg, rgba(20, 107, 151, .48), rgba(11, 42, 69, .58));
+      color: #e8faff;
+      font: inherit;
+      font-size: 9px;
+      font-weight: 650;
+      letter-spacing: .17em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    .start-button:disabled { opacity: .65; cursor: progress; }
+
+    .error-message {
+      min-height: 0;
+      margin: 0;
+      color: #ff9a9a;
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
+    .error-message:not(:empty) { margin-top: 12px; }
+
+    .fallback {
+      position: absolute;
+      z-index: 3;
+      right: 12px;
+      bottom: 60px;
+      left: 12px;
+      display: none;
+      color: #ffe4a3;
+      font-size: 11px;
+      text-align: center;
+      text-shadow: 0 1px 5px #000;
+      pointer-events: none;
+    }
+
+    @media (max-width: 520px) {
+      .topline { top: max(12px, env(safe-area-inset-top)); right: 12px; left: 12px; }
+      .brand { max-width: 90px; font-size: 7px; letter-spacing: .12em; line-height: 1.5; }
+      .mode-pill { gap: 6px; padding: 7px 9px; font-size: 7px; letter-spacing: .1em; }
+      .controls { gap: 5px; }
+      .control-button { min-height: 29px; padding: 0 8px; font-size: 7px; }
+      .hint { bottom: max(13px, env(safe-area-inset-bottom)); font-size: 7px; letter-spacing: .08em; }
+      .start-card { padding: 23px 20px 19px; }
+    }
+  </style>
+</head>
+<body>
+  <video id="camera" autoplay muted playsinline></video>
+  <canvas id="gl-canvas" aria-label="Live webcam with hand-framed effects"></canvas>
+  <svg id="hand-overlay" aria-hidden="true"></svg>
+
+  <header class="topline">
+    <div class="brand">
+      FRAME LAB<br>GESTURE CAMERA STUDY
+      <span class="tracking-readout" id="tracking-readout">
+        <i class="tracking-led"></i><span id="tracking-status">STANDBY</span>
+        <span class="tracking-count"><b id="hand-count">00</b> / 02</span>
+      </span>
+    </div>
+    <button class="mode-pill" id="mode-pill" type="button" aria-label="Switch effect mode">
+      <i class="mode-lamp"></i><span id="mode-name">ASCII FIELD</span><span class="mode-index" id="mode-index">01 / 06</span>
+    </button>
+    <div class="controls">
+      <button class="control-button" id="auto-toggle" type="button" aria-pressed="true">
+        <i class="toggle-dot"></i><span id="auto-label">AUTO</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="hint" id="hint">Show both hands · Make an L with thumb and index</div>
+  <div class="fallback" id="fallback-message"></div>
+
+  <main class="start-screen" id="start-screen">
+    <section class="start-card">
+      <p class="eyebrow">Hand-framed effect window</p>
+      <h1>Enter the frame</h1>
+      <p class="description">Allow camera access, then make an L shape with both hands to frame the live effect.</p>
+      <button class="start-button" id="start-button" type="button">Start camera</button>
+      <p class="error-message" id="error-message" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <script type="module">
+    const MODES = [
+      "ASCII FIELD",
+      "CMYK PRESS",
+      "NEON GLITCH",
+      "HALFTONE B&W",
+      "MATRIX RAIN",
+      "BLUE CONTOUR"
+    ];
+    const TASKS_VERSION = "0.10.21";
+    const TASKS_BUNDLE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}/vision_bundle.mjs`;
+    const TASKS_WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VERSION}/wasm`;
+    const HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+    const HAND_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 4],
+      [0, 5], [5, 6], [6, 7], [7, 8],
+      [5, 9], [9, 10], [10, 11], [11, 12],
+      [9, 13], [13, 14], [14, 15], [15, 16],
+      [13, 17], [17, 18], [18, 19], [19, 20],
+      [0, 17]
+    ];
+
+    const video = document.getElementById("camera");
+    const canvas = document.getElementById("gl-canvas");
+    const svg = document.getElementById("hand-overlay");
+    const startScreen = document.getElementById("start-screen");
+    const startButton = document.getElementById("start-button");
+    const errorMessage = document.getElementById("error-message");
+    const fallbackMessage = document.getElementById("fallback-message");
+    const modePill = document.getElementById("mode-pill");
+    const modeName = document.getElementById("mode-name");
+    const modeIndex = document.getElementById("mode-index");
+    const autoToggle = document.getElementById("auto-toggle");
+    const autoLabel = document.getElementById("auto-label");
+    const hint = document.getElementById("hint");
+    const trackingStatus = document.getElementById("tracking-status");
+    const trackingReadout = document.getElementById("tracking-readout");
+    const handCount = document.getElementById("hand-count");
+
+    let gl = null;
+    let glState = null;
+    let handLandmarker = null;
+    let stream = null;
+    let running = false;
+    let autoCycle = true;
+    let currentMode = 0;
+    let lastModeChange = 0;
+    let lastVideoTime = -1;
+    let lastDetectionTime = 0;
+    let previousFrameTime = 0;
+    let effectFade = 0;
+    let smoothCorners = null;
+    let targetCorners = null;
+    let latestHands = [];
+    let overlayGroups = [];
+    let cornerCircles = [];
+    let glErrorShown = false;
+
+    const vertexSource = `
+      attribute vec2 a_position;
+      varying vec2 v_uv;
+      void main() {
+        gl_Position = vec4(a_position, 0.0, 1.0);
+        v_uv = a_position * 0.5 + 0.5;
+      }
+    `;
+
+    // The full-screen pass keeps the mirrored camera untouched outside the quad.
+    const fragmentSource = `
+      precision highp float;
+      varying vec2 v_uv;
+      uniform sampler2D u_video;
+      uniform vec2 u_viewSize;
+      uniform vec2 u_videoSize;
+      uniform vec2 u_quad[4];
+      uniform mat3 u_inverseHomography;
+      uniform float u_time;
+      uniform float u_fade;
+      uniform int u_mode;
+
+      float cross2(vec2 a, vec2 b) { return a.x * b.y - a.y * b.x; }
+
+      bool insideQuad(vec2 p) {
+        float c0 = cross2(u_quad[1] - u_quad[0], p - u_quad[0]);
+        float c1 = cross2(u_quad[2] - u_quad[1], p - u_quad[1]);
+        float c2 = cross2(u_quad[3] - u_quad[2], p - u_quad[2]);
+        float c3 = cross2(u_quad[0] - u_quad[3], p - u_quad[3]);
+        bool positive = c0 >= 0.0 && c1 >= 0.0 && c2 >= 0.0 && c3 >= 0.0;
+        bool negative = c0 <= 0.0 && c1 <= 0.0 && c2 <= 0.0 && c3 <= 0.0;
+        return positive || negative;
+      }
+
+      vec2 videoUV(vec2 screenTop) {
+        // Match object-fit: cover and the mirrored video element for every shader sample.
+        float viewAspect = u_viewSize.x / max(u_viewSize.y, 1.0);
+        float videoAspect = u_videoSize.x / max(u_videoSize.y, 1.0);
+        vec2 crop = vec2(min(1.0, viewAspect / videoAspect), min(1.0, videoAspect / viewAspect));
+        vec2 sourceTop = vec2(1.0 - screenTop.x, screenTop.y);
+        sourceTop = (sourceTop - 0.5) * crop + 0.5;
+        return vec2(sourceTop.x, 1.0 - sourceTop.y);
+      }
+
+      vec3 sampleScreen(vec2 p) {
+        return texture2D(u_video, videoUV(clamp(p, 0.0, 1.0))).rgb;
+      }
+
+      float luminance(vec3 color) { return dot(color, vec3(0.299, 0.587, 0.114)); }
+
+      float hash21(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+
+      float edgeAt(vec2 p) {
+        vec2 px = 1.0 / max(u_viewSize, vec2(1.0));
+        float tl = luminance(sampleScreen(p + vec2(-px.x, -px.y)));
+        float tc = luminance(sampleScreen(p + vec2(0.0, -px.y)));
+        float tr = luminance(sampleScreen(p + vec2(px.x, -px.y)));
+        float ml = luminance(sampleScreen(p + vec2(-px.x, 0.0)));
+        float mr = luminance(sampleScreen(p + vec2(px.x, 0.0)));
+        float bl = luminance(sampleScreen(p + vec2(-px.x, px.y)));
+        float bc = luminance(sampleScreen(p + vec2(0.0, px.y)));
+        float br = luminance(sampleScreen(p + vec2(px.x, px.y)));
+        float gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+        float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+        return length(vec2(gx, gy));
+      }
+
+      vec3 asciiField(vec2 p, vec3 source) {
+        float lum = luminance(source);
+        vec2 cell = p * u_viewSize / vec2(9.0, 13.0);
+        vec2 local = fract(cell);
+        vec2 id = floor(cell);
+        float zeroGlyph = 1.0 - smoothstep(0.06, 0.13, abs(length((local - 0.5) * vec2(0.85, 1.0)) - 0.29));
+        float stem = 1.0 - smoothstep(0.055, 0.11, abs(local.x - 0.5));
+        float capTop = 1.0 - smoothstep(0.04, 0.09, abs(local.y - 0.2));
+        float capBottom = 1.0 - smoothstep(0.04, 0.09, abs(local.y - 0.82));
+        float oneGlyph = max(stem * step(0.16, local.y) * step(local.y, 0.84), max(capTop * step(local.x, 0.68), capBottom * step(local.x, 0.68)));
+        float chooseOne = step(0.5, fract(lum * 6.0 + hash21(id)));
+        float glyph = mix(zeroGlyph, oneGlyph, chooseOne) * step(0.06, lum);
+        float grid = step(0.97, local.x) + step(0.97, local.y);
+        vec3 navy = vec3(0.006, 0.014, 0.04);
+        vec3 ink = vec3(0.12, 0.78, 0.84) * glyph * (0.25 + 0.8 * lum);
+        return navy + ink + vec3(0.01, 0.035, 0.055) * clamp(grid, 0.0, 1.0);
+      }
+
+      vec3 cmykPress(vec2 p, vec3 source) {
+        float lum = luminance(source);
+        vec2 cell = p * u_viewSize / 9.0;
+        vec2 local = fract(cell) - 0.5;
+        float shadow = 1.0 - smoothstep(0.12, 0.52, lum);
+        float radius = mix(0.08, 0.48, 1.0 - lum);
+        float yellow = 1.0 - smoothstep(radius - 0.035, radius + 0.035, length(local));
+        float orange = 1.0 - smoothstep(radius - 0.045, radius + 0.045, length(local + vec2(0.13, -0.07)));
+        float blackInk = 1.0 - smoothstep(0.14, 0.44, length(local - vec2(-0.15, 0.08)));
+        vec3 paper = vec3(0.07, 0.038, 0.012);
+        vec3 ink = vec3(1.0, 0.66, 0.055) * yellow * 0.88;
+        ink += vec3(1.0, 0.26, 0.025) * orange * 0.66;
+        ink *= 1.0 - shadow * blackInk * 0.72;
+        return paper + ink + vec3(0.23, 0.12, 0.015) * lum * 0.14;
+      }
+
+      vec3 neonGlitch(vec2 p, vec3 source) {
+        float line = floor(p.y * u_viewSize.y * 0.5);
+        float tear = step(0.985, hash21(vec2(line, floor(u_time * 12.0))));
+        float jitter = sin(p.y * 180.0 + u_time * 8.0) * 0.0025 + tear * 0.018;
+        vec2 shifted = clamp(p + vec2(jitter, 0.0), 0.0, 1.0);
+        vec3 split = vec3(
+          sampleScreen(shifted + vec2(0.004, 0.0)).r,
+          sampleScreen(shifted).g,
+          sampleScreen(shifted - vec2(0.004, 0.0)).b
+        );
+        float edge = smoothstep(0.08, 0.48, edgeAt(shifted));
+        float scan = 0.84 + 0.16 * sin(p.y * u_viewSize.y * 1.35);
+        vec3 glass = split * vec3(0.72, 0.12, 0.24);
+        vec3 neon = vec3(1.0, 0.025, 0.19) * edge * 1.4 + vec3(0.95, 0.12, 0.44) * (1.0 - luminance(source)) * 0.18;
+        return (glass + neon) * scan;
+      }
+
+      vec3 halftoneBW(vec2 p, vec3 source) {
+        float lum = luminance(source);
+        vec2 cell = p * u_viewSize / 6.0;
+        vec2 local = fract(cell) - 0.5;
+        float radius = 0.015 + lum * 0.47;
+        float dotInk = 1.0 - smoothstep(radius - 0.035, radius + 0.035, length(local));
+        float threshold = hash21(floor(cell)) * 0.18;
+        float paper = step(threshold, lum);
+        float value = max(dotInk, paper * 0.12);
+        return vec3(value);
+      }
+
+      vec3 matrixRain(vec2 p, vec3 source) {
+        float lum = luminance(source);
+        vec2 cellSize = vec2(9.0, 15.0);
+        vec2 grid = p * u_viewSize / cellSize;
+        vec2 id = floor(grid);
+        vec2 local = fract(grid);
+        float seed = hash21(vec2(id.x, 3.0));
+        float fall = fract(p.y * 2.5 + u_time * (0.22 + seed * 0.48) + seed);
+        float head = 1.0 - smoothstep(0.0, 0.14, abs(local.y - fall));
+        float stem = 1.0 - smoothstep(0.04, 0.1, abs(local.x - 0.5));
+        float crossbar = 1.0 - smoothstep(0.04, 0.1, abs(local.y - 0.5));
+        float glyph = max(stem * step(0.13, local.y) * step(local.y, 0.87), crossbar * step(local.x, 0.68));
+        float rain = glyph * step(0.42, hash21(id + floor(u_time * 3.0))) * (0.18 + head * 0.82);
+        vec3 green = vec3(0.14, 0.95, 0.32);
+        return vec3(0.002, 0.009, 0.004) + green * (rain * 0.85 + lum * 0.12);
+      }
+
+      vec3 blueContour(vec2 p, vec3 source) {
+        float lum = luminance(source);
+        float levels = fract(lum * 11.0);
+        float contour = 1.0 - smoothstep(0.04, 0.12, abs(levels - 0.5));
+        float edge = smoothstep(0.04, 0.42, edgeAt(p));
+        float glow = smoothstep(0.015, 0.28, edgeAt(p));
+        vec3 deepBlue = vec3(0.005, 0.025, 0.12);
+        vec3 lines = vec3(0.02, 0.32, 1.0) * contour * 0.78;
+        vec3 edges = vec3(0.18, 0.68, 1.0) * edge * 1.2;
+        return deepBlue + lines + edges + vec3(0.02, 0.1, 0.28) * glow * lum;
+      }
+
+      void main() {
+        vec2 screen = vec2(v_uv.x, 1.0 - v_uv.y);
+        vec3 base = sampleScreen(screen);
+        vec3 color = base;
+
+        if (u_fade > 0.001 && insideQuad(screen)) {
+          vec3 mapped = u_inverseHomography * vec3(screen, 1.0);
+          vec2 effectUV = clamp(mapped.xy / mapped.z, 0.0, 1.0);
+          vec3 source = sampleScreen(effectUV);
+          vec3 effect = source;
+          if (u_mode == 0) effect = asciiField(effectUV, source);
+          else if (u_mode == 1) effect = cmykPress(effectUV, source);
+          else if (u_mode == 2) effect = neonGlitch(effectUV, source);
+          else if (u_mode == 3) effect = halftoneBW(effectUV, source);
+          else if (u_mode == 4) effect = matrixRain(effectUV, source);
+          else if (u_mode == 5) effect = blueContour(effectUV, source);
+          color = mix(base, effect, u_fade);
+        }
+
+        gl_FragColor = vec4(color, 1.0);
+      }
+    `;
+
+    function compileShader(type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const error = gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+        throw new Error(error || "Shader compilation failed.");
+      }
+      return shader;
+    }
+
+    function setupWebGL() {
+      try {
+        gl = canvas.getContext("webgl", {
+          alpha: false,
+          antialias: false,
+          powerPreference: "high-performance",
+          preserveDrawingBuffer: false
+        });
+        if (!gl) throw new Error("WebGL is unavailable in this browser.");
+
+        const vertex = compileShader(gl.VERTEX_SHADER, vertexSource);
+        const fragment = compileShader(gl.FRAGMENT_SHADER, fragmentSource);
+        const program = gl.createProgram();
+        gl.attachShader(program, vertex);
+        gl.attachShader(program, fragment);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          throw new Error(gl.getProgramInfoLog(program) || "Could not link the WebGL program.");
+        }
+        gl.useProgram(program);
+
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const position = gl.getAttribLocation(program, "a_position");
+        gl.enableVertexAttribArray(position);
+        gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+
+        const uniform = (name) => gl.getUniformLocation(program, name);
+        glState = {
+          texture,
+          video: uniform("u_video"),
+          viewSize: uniform("u_viewSize"),
+          videoSize: uniform("u_videoSize"),
+          quad: uniform("u_quad[0]"),
+          inverseHomography: uniform("u_inverseHomography"),
+          time: uniform("u_time"),
+          fade: uniform("u_fade"),
+          mode: uniform("u_mode")
+        };
+        gl.uniform1i(glState.video, 0);
+        resize();
+        return true;
+      } catch (error) {
+        console.error("WebGL setup failed:", error);
+        canvas.style.display = "none";
+        fallbackMessage.textContent = "WebGL is unavailable — showing the unfiltered camera with hand tracking.";
+        fallbackMessage.style.display = "block";
+        return false;
+      }
+    }
+
+    function resize() {
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const width = Math.max(1, Math.round(window.innerWidth * ratio));
+      const height = Math.max(1, Math.round(window.innerHeight * ratio));
+      canvas.width = width;
+      canvas.height = height;
+      svg.setAttribute("viewBox", `0 0 ${window.innerWidth} ${window.innerHeight}`);
+      if (gl) gl.viewport(0, 0, width, height);
+    }
+
+    function initHandOverlay() {
+      const ns = "http://www.w3.org/2000/svg";
+      overlayGroups = [];
+      cornerCircles = [];
+      svg.replaceChildren();
+
+      for (let handIndex = 0; handIndex < 2; handIndex++) {
+        const group = document.createElementNS(ns, "g");
+        group.setAttribute("class", "hand-bone");
+        const lines = HAND_CONNECTIONS.map(() => {
+          const line = document.createElementNS(ns, "line");
+          group.appendChild(line);
+          return line;
+        });
+        svg.appendChild(group);
+        overlayGroups.push({ group, lines });
+
+        for (let pointIndex = 0; pointIndex < 2; pointIndex++) {
+          const dot = document.createElementNS(ns, "circle");
+          dot.setAttribute("class", "corner-dot");
+          dot.setAttribute("r", "3.2");
+          dot.setAttribute("opacity", "0");
+          svg.appendChild(dot);
+          cornerCircles.push(dot);
+        }
+      }
+    }
+
+    function screenPoint(landmark) {
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      const sourceWidth = video.videoWidth || width;
+      const sourceHeight = video.videoHeight || height;
+      const scale = Math.max(width / sourceWidth, height / sourceHeight);
+      const drawnWidth = sourceWidth * scale;
+      const drawnHeight = sourceHeight * scale;
+      return {
+        x: ((1 - landmark.x) * drawnWidth + (width - drawnWidth) * 0.5) / width,
+        y: (landmark.y * drawnHeight + (height - drawnHeight) * 0.5) / height
+      };
+    }
+
+    function screenPixels(point) {
+      return { x: point.x * window.innerWidth, y: point.y * window.innerHeight };
+    }
+
+    function distance(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    // A valid frame hand has an extended thumb/index and three curled fingers.
+    function isLGesture(hand) {
+      const wrist = hand[0];
+      const indexExtended = distance(hand[8], wrist) > distance(hand[6], wrist) * 1.05;
+      const thumbExtended =
+        distance(hand[4], wrist) > distance(hand[3], wrist) * 1.01 &&
+        distance(hand[4], hand[5]) > distance(hand[3], hand[5]) * 1.05;
+      const curledFingers = [
+        [12, 10],
+        [16, 14],
+        [20, 18]
+      ].every(([tip, pip]) => distance(hand[tip], wrist) < distance(hand[pip], wrist) * 1.28);
+      return indexExtended && thumbExtended && curledFingers;
+    }
+
+    function validQuad(points) {
+      const crosses = points.map((point, index) => {
+        const next = points[(index + 1) % 4];
+        const after = points[(index + 2) % 4];
+        return (next.x - point.x) * (after.y - next.y) - (next.y - point.y) * (after.x - next.x);
+      });
+      const sameSign = crosses.every((value) => value > 0.0001) || crosses.every((value) => value < -0.0001);
+      const area = Math.abs(points.reduce((sum, point, index) => {
+        const next = points[(index + 1) % 4];
+        return sum + point.x * next.y - next.x * point.y;
+
+      }, 0)) * 0.5;
+      return sameSign && area > 0.012 && points.every((point) =>
+        Number.isFinite(point.x) && Number.isFinite(point.y) &&
+        point.x >= -0.2 && point.x <= 1.2 && point.y >= -0.2 && point.y <= 1.2
+      );
+    }
+
+    // Each hand supplies its upper/lower pair; the two hands form a convex screen quad.
+    function getFrameCorners(hands) {
+      const framedHands = hands
+        .filter(isLGesture)
+        .map((hand) => {
+          const pair = [screenPoint(hand[4]), screenPoint(hand[8])].sort((a, b) => a.y - b.y);
+          return { pair, centerX: (pair[0].x + pair[1].x) * 0.5 };
+        })
+        .sort((a, b) => a.centerX - b.centerX);
+
+      if (framedHands.length !== 2) return null;
+      const [left, right] = framedHands;
+      const corners = [left.pair[0], right.pair[0], right.pair[1], left.pair[1]];
+      return validQuad(corners) ? corners : null;
+    }
+
+    function updateHandOverlay(hands, corners, fade) {
+      overlayGroups.forEach(({ group, lines }, handIndex) => {
+        const hand = hands[handIndex];
+        if (!hand) {
+          group.style.display = "none";
+          return;
+        }
+        group.style.display = "";
+        const points = hand.map((landmark) => screenPixels(screenPoint(landmark)));
+        lines.forEach((line, index) => {
+          const [from, to] = HAND_CONNECTIONS[index];
+          line.setAttribute("x1", points[from].x.toFixed(1));
+          line.setAttribute("y1", points[from].y.toFixed(1));
+          line.setAttribute("x2", points[to].x.toFixed(1));
+          line.setAttribute("y2", points[to].y.toFixed(1));
+        });
+      });
+
+      const cornerPositions = corners
+        ? [corners[0], corners[3], corners[1], corners[2]]
+        : smoothCorners
+          ? [smoothCorners[0], smoothCorners[3], smoothCorners[1], smoothCorners[2]]
+          : [];
+      cornerCircles.forEach((circle, index) => {
+        if (cornerPositions[index] && fade > 0.01) {
+          const point = screenPixels(cornerPositions[index]);
+          circle.setAttribute("cx", point.x.toFixed(1));
+          circle.setAttribute("cy", point.y.toFixed(1));
+          circle.setAttribute("opacity", fade.toFixed(2));
+        } else {
+          circle.setAttribute("opacity", "0");
+        }
+      });
+    }
+
+    function solveLinearSystem(rows) {
+      const size = rows.length;
+      for (let column = 0; column < size; column++) {
+        let pivot = column;
+        for (let row = column + 1; row < size; row++) {
+          if (Math.abs(rows[row][column]) > Math.abs(rows[pivot][column])) pivot = row;
+        }
+        if (Math.abs(rows[pivot][column]) < 1e-10) return null;
+        [rows[column], rows[pivot]] = [rows[pivot], rows[column]];
+
+        const divisor = rows[column][column];
+        for (let index = column; index <= size; index++) rows[column][index] /= divisor;
+        for (let row = 0; row < size; row++) {
+          if (row === column) continue;
+          const factor = rows[row][column];
+          for (let index = column; index <= size; index++) rows[row][index] -= factor * rows[column][index];
+        }
+      }
+      return rows.map((row) => row[size]);
+    }
+
+    // Solve the projective transform from screen coordinates back to the effect texture.
+    function inverseHomography(corners) {
+      const source = [[0, 0], [1, 0], [1, 1], [0, 1]];
+      const rows = [];
+      corners.forEach((point, index) => {
+        const [u, v] = source[index];
+        const { x, y } = point;
+        rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+        rows.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+      });
+      const h = solveLinearSystem(rows);
+      if (!h) return null;
+      return new Float32Array([h[0], h[3], h[6], h[1], h[4], h[7], h[2], h[5], 1]);
+    }
+
+    // Detect once per new camera frame; render the WebGL pass on every animation frame.
+    function renderFrame(now) {
+      if (!running) return;
+      const dt = Math.min(0.05, Math.max(0.001, (now - (previousFrameTime || now)) / 1000));
+      previousFrameTime = now;
+
+      if (autoCycle && now - lastModeChange >= 3000) setMode((currentMode + 1) % MODES.length, now);
+
+      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.currentTime !== lastVideoTime && now - lastDetectionTime >= 25) {
+        lastVideoTime = video.currentTime;
+        lastDetectionTime = now;
+        try {
+          const result = handLandmarker.detectForVideo(video, now);
+          latestHands = result.landmarks || [];
+          targetCorners = getFrameCorners(latestHands);
+          handCount.textContent = String(latestHands.length).padStart(2, "0");
+          trackingStatus.textContent = targetCorners ? "FRAME LOCK" : latestHands.length ? "POSE HANDS" : "SEARCHING";
+          trackingReadout.classList.toggle("active", latestHands.length > 0);
+          hint.classList.toggle("active", Boolean(targetCorners));
+        } catch (error) {
+          running = false;
+          trackingStatus.textContent = "ERROR";
+          trackingReadout.classList.remove("active");
+          errorMessage.textContent = "Hand tracking failed. Reload the page and try again.";
+          startScreen.classList.remove("hidden");
+          console.error("HandLandmarker detection failed:", error);
+        }
+      }
+
+      const targetFade = targetCorners ? 1 : 0;
+      effectFade += Math.sign(targetFade - effectFade) * Math.min(Math.abs(targetFade - effectFade), dt / 0.15);
+      if (targetCorners) {
+        const smoothing = 1 - Math.exp(-dt / 0.075);
+        smoothCorners = targetCorners.map((point, index) => {
+          const previous = smoothCorners && smoothCorners[index];
+          return previous
+            ? { x: previous.x + (point.x - previous.x) * smoothing, y: previous.y + (point.y - previous.y) * smoothing }
+            : { ...point };
+        });
+      }
+
+      updateHandOverlay(latestHands, targetCorners, effectFade);
+
+      if (gl && glState && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0) {
+        drawWebGL(now);
+      }
+      requestAnimationFrame(renderFrame);
+    }
+
+    function drawWebGL(now) {
+      try {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, glState.texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+        gl.uniform2f(glState.viewSize, canvas.width, canvas.height);
+        gl.uniform2f(glState.videoSize, video.videoWidth, video.videoHeight);
+        gl.uniform1f(glState.time, now / 1000);
+        gl.uniform1f(glState.fade, effectFade);
+        gl.uniform1i(glState.mode, currentMode);
+
+        const corners = smoothCorners || [
+          { x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }
+        ];
+        gl.uniform2fv(glState.quad, new Float32Array(corners.flatMap((point) => [point.x, point.y])));
+        const matrix = inverseHomography(corners);
+        if (matrix) gl.uniformMatrix3fv(glState.inverseHomography, false, matrix);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        document.body.classList.add("gl-active");
+      } catch (error) {
+        if (!glErrorShown) {
+          glErrorShown = true;
+          fallbackMessage.textContent = "WebGL could not render the effect — showing the unfiltered camera.";
+          fallbackMessage.style.display = "block";
+          console.error("WebGL frame render failed:", error);
+        }
+        document.body.classList.remove("gl-active");
+        canvas.style.display = "none";
+        gl = null;
+        glState = null;
+      }
+    }
+
+    function setMode(index, now = performance.now()) {
+      currentMode = (index + MODES.length) % MODES.length;
+      modeName.textContent = MODES[currentMode];
+      modeIndex.textContent = `${String(currentMode + 1).padStart(2, "0")} / 06`;
+      lastModeChange = now;
+    }
+
+    async function createHandLandmarker() {
+      const { FilesetResolver, HandLandmarker } = await import(TASKS_BUNDLE);
+      const vision = await FilesetResolver.forVisionTasks(TASKS_WASM);
+      const options = {
+        baseOptions: { modelAssetPath: HAND_MODEL, delegate: "GPU" },
+        runningMode: "VIDEO",
+        numHands: 2,
+        minHandDetectionConfidence: 0.55,
+        minHandPresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5
+      };
+      try {
+        handLandmarker = await HandLandmarker.createFromOptions(vision, options);
+      } catch (gpuError) {
+        console.warn("GPU hand tracking unavailable; retrying with CPU:", gpuError);
+        options.baseOptions = { modelAssetPath: HAND_MODEL, delegate: "CPU" };
+        handLandmarker = await HandLandmarker.createFromOptions(vision, options);
+        fallbackMessage.textContent = "GPU delegate unavailable — hand tracking is running on CPU.";
+        fallbackMessage.style.display = "block";
+      }
+    }
+
+    async function startCamera() {
+      startButton.disabled = true;
+      startButton.textContent = "Loading camera and hand model…";
+      errorMessage.textContent = "";
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error("Camera access requires HTTPS or localhost in a supported browser.");
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: "user",
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30, max: 60 }
+          }
+        });
+        video.srcObject = stream;
+        await video.play();
+        if (!handLandmarker) await createHandLandmarker();
+
+        initHandOverlay();
+        resize();
+        running = true;
+        previousFrameTime = performance.now();
+        lastModeChange = previousFrameTime;
+        startScreen.classList.add("hidden");
+        requestAnimationFrame(renderFrame);
+      } catch (error) {
+        if (stream) stream.getTracks().forEach((track) => track.stop());
+        stream = null;
+        video.srcObject = null;
+        startButton.disabled = false;
+        startButton.textContent = "Try again";
+        errorMessage.textContent = error.name === "NotAllowedError"
+          ? "Camera permission was denied. Allow camera access, then try again."
+          : error.message || "Unable to start the camera. Check permissions and try again.";
+        console.error("Camera or hand model startup failed:", error);
+      }
+    }
+
+    function cycleMode() {
+      setMode((currentMode + 1) % MODES.length);
+    }
+
+    modePill.addEventListener("click", cycleMode);
+    autoToggle.addEventListener("click", () => {
+      autoCycle = !autoCycle;
+      autoToggle.setAttribute("aria-pressed", String(autoCycle));
+      autoLabel.textContent = autoCycle ? "AUTO" : "HOLD";
+      lastModeChange = performance.now();
+    });
+    startButton.addEventListener("click", startCamera);
+    window.addEventListener("keydown", (event) => {
+      if (event.key >= "1" && event.key <= "6") setMode(Number(event.key) - 1);
+    });
+    canvas.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "touch" || event.button === 0) cycleMode();
+    });
+    window.addEventListener("resize", resize);
+    canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      document.body.classList.remove("gl-active");
+      canvas.style.display = "none";
+      gl = null;
+      glState = null;
+      fallbackMessage.textContent = "WebGL stopped — showing the unfiltered camera with hand tracking.";
+      fallbackMessage.style.display = "block";
+    });
+    window.addEventListener("pagehide", () => {
+      running = false;
+      if (stream) stream.getTracks().forEach((track) => track.stop());
+      if (handLandmarker) handLandmarker.close();
+    });
+
+    initHandOverlay();
+    setMode(0);
+    resize();
+    setupWebGL();
+    if (!gl) fallbackMessage.style.display = "block";
+  </script>
+</body>
+</html>
